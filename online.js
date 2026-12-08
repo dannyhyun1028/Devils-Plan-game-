@@ -513,6 +513,7 @@
     if (!r || !body) return;
 
     document.getElementById("on-room-code").textContent = `방 코드: ${r.code}`;
+    renderOnlineChat();
 
     if (r.status === "waiting") {
       const isHost = r.host_id === O.you;
@@ -660,4 +661,38 @@
       </div>
     `;
   }
+  function renderOnlineChat() {
+    const list = document.getElementById("on-chat-list");
+    if (!list || !O.room) return;
+    const msgs = O.room.chat || [];
+    if (!msgs.length) {
+      list.innerHTML = `<div style="color:var(--muted);font-size:11px;">아직 대화가 없어요. 먼저 인사해 보세요!</div>`;
+      return;
+    }
+    list.innerHTML = msgs.map(m => {
+      const me = m.uid === O.you;
+      return `<div><strong style="color:${me ? "var(--gold)" : "var(--sky)"}">${m.name}:</strong> <span>${String(m.text).replace(/</g, "&lt;")}</span></div>`;
+    }).join("");
+    list.scrollTop = list.scrollHeight;
+  }
+
+  window.mpToggleChat = function () {
+    const box = document.getElementById("on-chat-box");
+    if (!box) return;
+    box.style.display = box.style.display === "none" ? "flex" : "none";
+  };
+
+  window.mpSendChat = async function (textOpt) {
+    if (!O.room) return;
+    const inp = document.getElementById("on-chat-input");
+    const text = (textOpt !== undefined ? textOpt : (inp ? inp.value : "")).trim();
+    if (!text) return;
+    if (textOpt === undefined && inp) inp.value = "";
+    const res = await api("POST", `api/room/${O.room.code}/chat`, { text });
+    if (res.ok) {
+      O.room = res.room;
+      O.lastVersion = res.room.version;
+      renderOnlineChat();
+    }
+  };
 })();
