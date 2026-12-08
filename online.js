@@ -299,7 +299,11 @@
     for (const w of winners) { w.chips += share + (extra > 0 ? 1 : 0); if (extra > 0) extra--; }
     st.log = `승자: ${winners.map(w => w.name).join(", ")} (팟 ${st.pot}칩)`;
     for (const p of st.players) if (!p.out && p.chips <= 0) { p.out = true; p.status = "탈락"; }
-    if (st.players.filter(p => !p.out).length <= 1) st.phase = "gameover";
+    if (st.players.filter(p => !p.out).length <= 1) {
+      st.phase = "gameover";
+    } else {
+      st.nextAt = Date.now() + 10000;
+    }
   }
 
   window.hsNextRound = function () {
@@ -362,6 +366,7 @@
       guesser.score += pts;
       st.log = `🎯 ${guesser.name}님 정답('${st.targetWord}')! +${pts}점`;
       st.stage = "round_result";
+      st.nextAt = Date.now() + 10000;
     } else {
       const pts = st.subRound * mult;
       setter.score += pts;
@@ -373,6 +378,7 @@
       } else {
         st.log = `🛡️ 3차 방어 성공! 정답은 '${st.targetWord}' (${setter.name} +${pts}점)`;
         st.stage = "round_result";
+        st.nextAt = Date.now() + 10000;
       }
     }
     pushState(st);
@@ -575,10 +581,15 @@
           <div style="display:flex;gap:8px;justify-content:center;">
             ${me.hand.map((c, i) => `<button class="bar-btn" style="padding:12px 18px;font-size:18px;" onclick="hsPickReveal(${i})">${c.v}</button>`).join("")}
           </div>
-        ` : st.phase === "showdown" ? `
-          <button class="bar-btn" style="width:100%;padding:12px;background:var(--gold);color:#111;" onclick="hsNextRound()">다음 라운드 시작</button>
-        ` : st.phase === "gameover" ? `
-          <div style="text-align:center;font-weight:800;color:var(--gold);">🏆 게임 종료!</div>
+        ` : st.phase === "showdown" ? (() => {
+          const isHost = O.room.host_id === O.you;
+          const sec = Math.max(0, Math.ceil(((st.nextAt || Date.now() + 10000) - Date.now()) / 1000));
+          return isHost
+            ? `<button class="bar-btn" style="width:100%;padding:12px;background:var(--gold);color:#111;" onclick="hsNextRound()">다음 라운드 시작 (<span id="auto-next-cd">${sec}</span>초 뒤 자동)</button>`
+            : `<div style="text-align:center;font-size:13px;color:var(--gold);font-weight:700;padding:8px 0;">방장이 다음 라운드 준비 중... (<span id="auto-next-cd">${sec}</span>초 뒤 자동 시작)</div>`;
+        })() : st.phase === "gameover" ? `
+          <div style="text-align:center;font-weight:800;color:var(--gold);margin-bottom:10px;">🏆 게임 종료!</div>
+          <button class="bar-btn" style="width:100%;padding:11px;background:var(--sky);color:#111;" onclick="mpLeaveRoom()">🚪 방 나가기</button>
         ` : myTurn && (st.phase === "bet1" || st.phase === "bet2") ? `
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
             <button class="bar-btn" onclick="hsBet('fold')">포기</button>
@@ -620,9 +631,13 @@
         : st.stage === "guess" ? (!isSetter
           ? `<div style="display:flex;gap:8px;"><input id="hw-on-guess" placeholder="정답 추측 입력" style="flex:1;padding:9px;border-radius:8px;background:#090c12;color:#fff;border:1px solid #333;" /><button class="bar-btn" style="background:var(--gold);color:#111;" onclick="hwGuessWord()">제출</button></div>`
           : `<div style="text-align:center;font-size:12px;color:var(--muted);">상대가 정답을 추리 중...</div>`)
-        : st.stage === "round_result"
-          ? `<button class="bar-btn" style="width:100%;padding:11px;background:var(--gold);color:#111;" onclick="hwNextTurn()">다음 차례로</button>`
-          : `<div style="text-align:center;font-weight:800;color:var(--gold);">🏆 게임 종료!</div>`}
+        : st.stage === "round_result" ? (() => {
+          const isHost = O.room.host_id === O.you;
+          const sec = Math.max(0, Math.ceil(((st.nextAt || Date.now() + 10000) - Date.now()) / 1000));
+          return isHost
+            ? `<button class="bar-btn" style="width:100%;padding:11px;background:var(--gold);color:#111;" onclick="hwNextTurn()">다음 차례로 (<span id="auto-next-cd">${sec}</span>초 뒤 자동)</button>`
+            : `<div style="text-align:center;font-size:13px;color:var(--gold);font-weight:700;padding:8px 0;">방장이 다음 차례 준비 중... (<span id="auto-next-cd">${sec}</span>초 뒤 자동)</div>`;
+        })() : `<div style="text-align:center;font-weight:800;color:var(--gold);margin-bottom:10px;">🏆 게임 종료!</div><button class="bar-btn" style="width:100%;padding:11px;background:var(--sky);color:#111;" onclick="mpLeaveRoom()">🚪 방 나가기</button>`}
       </div>
     `;
   }
@@ -658,9 +673,28 @@
       <div style="display:flex;gap:8px;">
         ${st.mode === "place" && myTurn ? `<button class="bar-btn" style="flex:1;background:#7f1d1d;color:#fecaca;" ${st.firstMove ? "disabled" : ""} onclick="clDeclareImpossible()">🚨 불가능 선언</button>` : ""}
         ${st.mode === "prove" && !myTurn ? `<button class="bar-btn" style="flex:1;background:var(--emerald);color:#111;" onclick="clSubmitProof(false)">✅ 증명 제출</button><button class="bar-btn" style="flex:1;background:#7f1d1d;" onclick="clSubmitProof(true)">🏳️ 포기</button>` : ""}
+        ${st.mode === "gameover" ? `<button class="bar-btn" style="flex:1;padding:11px;background:var(--sky);color:#111;" onclick="mpLeaveRoom()">🚪 방 나가기</button>` : ""}
       </div>
     `;
   }
+
+  // Auto-advance timer for round transitions (10s host AFK fallback)
+  O.autoTimer = setInterval(() => {
+    if (!O.room || O.room.status !== "playing") return;
+    const st = O.room.state;
+    if (!st || !st.nextAt) return;
+    const waitingNext = (O.room.game === "hs" && st.phase === "showdown") || (O.room.game === "hw" && st.stage === "round_result");
+    if (!waitingNext) return;
+    const remMs = st.nextAt - Date.now();
+    const cdEl = document.getElementById("auto-next-cd");
+    if (cdEl) cdEl.textContent = String(Math.max(0, Math.ceil(remMs / 1000)));
+    const isHost = O.room.host_id === O.you;
+    if ((isHost && remMs <= 0) || (!isHost && remMs <= -1500)) {
+      st.nextAt = null;
+      if (O.room.game === "hs") hsNextRound();
+      else if (O.room.game === "hw") hwNextTurn();
+    }
+  }, 1000);
   function renderOnlineChat() {
     const list = document.getElementById("on-chat-list");
     if (!list || !O.room) return;
