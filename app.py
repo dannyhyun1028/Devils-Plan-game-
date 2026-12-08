@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import random
@@ -10,6 +11,19 @@ app = Flask(__name__, static_folder=".", static_url_path="")
 @app.get("/")
 def index():
     return send_from_directory(".", "index.html")
+
+
+def compute_app_version():
+    h = hashlib.sha256()
+    for fn in ("index.html", "games.js", "online.js", "app.py"):
+        p = os.path.join(os.path.dirname(__file__), fn)
+        if os.path.exists(p):
+            with open(p, "rb") as f:
+                h.update(f.read())
+    return h.hexdigest()[:12]
+
+
+APP_VERSION = compute_app_version()
 
 DB_PATH = os.path.join(os.environ.get("DATA_DIR", "."), "arcade.db")
 
@@ -27,11 +41,16 @@ def get_db():
             max_players INTEGER NOT NULL DEFAULT 2,
             players_json TEXT NOT NULL,
             state_json TEXT NOT NULL DEFAULT '{}',
+            chat_json TEXT NOT NULL DEFAULT '[]',
             version INTEGER NOT NULL DEFAULT 1,
             updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
         )
         """
     )
+    try:
+        conn.execute("ALTER TABLE rooms ADD COLUMN chat_json TEXT NOT NULL DEFAULT '[]'")
+    except sqlite3.OperationalError:
+        pass
     conn.commit()
     return conn
 
@@ -42,6 +61,7 @@ def current_user():
 
 def serialize_room(row):
     players = json.loads(row["players_json"])
+    chat = json.loads(row["chat_json"]) if "chat_json" in row.keys() and row["chat_json"] else []
     return {
         "code": row["code"],
         "game": row["game"],
@@ -50,8 +70,14 @@ def serialize_room(row):
         "max_players": row["max_players"],
         "players": players,
         "state": json.loads(row["state_json"]),
+        "chat": chat,
         "version": row["version"],
     }
+
+
+@app.get("/api/version")
+def get_version():
+    return jsonify(ok=True, app_version=APP_VERSION)
 
 
 @app.get("/api/load")
@@ -76,7 +102,7 @@ def load():
                 "version": r["version"],
             }
         )
-    return jsonify(ok=True, rooms=rooms)
+    return jsonify(ok=True, app_version=APP_VERSION, rooms=rooms)
 
 
 @app.post("/api/room/create")
@@ -182,6 +208,39 @@ def update_room(code):
     conn.execute(
         "UPDATE rooms SET status=?, state_json=?, version=version+1, updated_at=strftime('%s','now') WHERE code=?",
         (new_status, state_str, code),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM rooms WHERE code=?", (code,)).fetchone()
+    conn.close()
+    return jsonify(ok=True, you=uid, room=serialize_room(row))
+
+
+@app.post("/api/room/<code>/chat")
+def chat_room(code):
+    code = code.strip().upper()
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "").strip()[:140]
+    if not text:
+        return jsonify(ok=False, error="empty"), 400
+    uid = current_user()
+    conn = get_db()
+    row = conn.execute("SELECT * FROM rooms WHERE code=?", (code,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify(ok=False, error="not_found"), 404
+
+    players = json.loads(row["players_json"])
+    me = next((p for p in players if p["id"] == uid), None)
+    if not me:
+        conn.close()
+        return jsonify(ok=False, error="not_in_room"), 403
+
+    chat = json.loads(row["chat_json"]) if "chat_json" in row.keys() and row["chat_json"] else []
+    chat.append({"uid": uid, "name": me["name"], "text": text})
+    chat = chat[-60:]
+    conn.execute(
+        "UPDATE rooms SET chat_json=?, version=version+1, updated_at=strftime('%s','now') WHERE code=?",
+        (json.dumps(chat, ensure_ascii=False), code),
     )
     conn.commit()
     row = conn.execute("SELECT * FROM rooms WHERE code=?", (code,)).fetchone()
