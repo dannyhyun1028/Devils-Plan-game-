@@ -233,9 +233,100 @@
       border: none;
       background: var(--bg);
     }
+
+    /* Epic 4s Intro Splash */
+    #intro-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: radial-gradient(circle at 50% 45%, #2a1216 0%, #090b10 68%, #040507 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      transition: opacity 0.7s ease, visibility 0.7s ease;
+    }
+
+    #intro-splash.hide {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .splash-sub {
+      font-size: 12px;
+      letter-spacing: 0.45em;
+      color: #f3cf6d;
+      font-weight: 800;
+      opacity: 0;
+      animation: splashFadeUp 0.9s ease forwards 0.25s;
+    }
+
+    .splash-main {
+      font-family: "Black Han Sans", "Pretendard", sans-serif;
+      font-size: clamp(30px, 8.5vw, 56px);
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      margin-top: 10px;
+      background: linear-gradient(135deg, #fff6d1 0%, #e5b84b 45%, #b47b16 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 0 24px rgba(229, 184, 75, 0.45));
+      opacity: 0;
+      transform: scale(0.92);
+      animation: splashZoom 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards 0.55s;
+    }
+
+    .splash-bar-wrap {
+      width: min(220px, 60vw);
+      height: 3px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 999px;
+      margin-top: 26px;
+      overflow: hidden;
+      opacity: 0;
+      animation: splashFadeUp 0.6s ease forwards 0.8s;
+    }
+
+    .splash-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #e5b84b, #fff2be);
+      animation: splashLoad 3.6s linear forwards 0.3s;
+    }
+
+    .splash-hint {
+      margin-top: 14px;
+      font-size: 11px;
+      color: rgba(255,255,255,0.4);
+      letter-spacing: 0.08em;
+    }
+
+    @keyframes splashFadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes splashZoom {
+      from { opacity: 0; transform: scale(0.9); }
+      to { opacity: 1; transform: scale(1.03); }
+    }
+
+    @keyframes splashLoad {
+      from { width: 0%; }
+      to { width: 100%; }
+    }
   </style>
 </head>
 <body>
+  <div id="intro-splash" onclick="dismissSplash(true)">
+    <div class="splash-sub">WELCOME TO</div>
+    <div class="splash-main">DEVIL'S WORLD</div>
+    <div class="splash-bar-wrap"><div class="splash-bar"></div></div>
+    <div class="splash-hint">화면을 터치하면 웅장한 목소리와 함께 시작합니다</div>
+  </div>
   <div class="hub-wrap" id="hub-wrap">
     <div class="hero">
       <span class="hero-badge">DEVIL'S PLAN 3 ARCADE</span>
@@ -243,7 +334,7 @@
       <p>지금까지 만든 두뇌 서바이벌 게임을<br />한 곳에서 바로 골라 플레이하세요!</p>
       <div style="display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:8px;">
         <div class="total-stats" id="total-stats" style="margin-top:0;">총 전적: 0전 0승</div>
-        <button class="bar-btn" id="hub-bgm-btn" onclick="toggleHubBgm()" style="border-radius:999px;">🔊 카지노 브금</button>
+        <button class="bar-btn" id="hub-bgm-btn" onclick="toggleHubBgm()" style="border-radius:999px;">🔊 메뉴 소리</button>
       </div>
     </div>
 
@@ -357,8 +448,59 @@
 
     function updateHubBgmBtn() {
       const b = document.getElementById("hub-bgm-btn");
-      if (b) b.textContent = hubBgmOn ? "🔊 카지노 브금" : "🔇 브금 끔";
+      if (b) b.textContent = hubBgmOn ? "🔊 메뉴 소리" : "🔇 메뉴 소리 끔";
     }
+
+    function playIntroChord() {
+      if (!hubBgmOn) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!hubAudio) hubAudio = new AC();
+      if (hubAudio.state === "suspended") hubAudio.resume().catch(() => {});
+      const t = hubAudio.currentTime;
+      [146.83, 220, 293.66, 349.23, 440].forEach((f, i) => {
+        const o = hubAudio.createOscillator();
+        const g = hubAudio.createGain();
+        o.type = i === 0 ? "sawtooth" : "triangle";
+        o.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.035, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 1.4);
+        o.connect(g).connect(hubAudio.destination);
+        o.start(t);
+        o.stop(t + 1.45);
+      });
+    }
+
+    function speakIntro() {
+      if (!hubBgmOn || !("speechSynthesis" in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance("Welcome to Devil's World.");
+        u.lang = "en-US";
+        u.pitch = 0.62;
+        u.rate = 0.76;
+        u.volume = 1.0;
+        const voices = window.speechSynthesis.getVoices();
+        const deepEn = voices.find(v => v.lang.startsWith("en") && /male|daniel|david|alex|google us/i.test(v.name));
+        if (deepEn) u.voice = deepEn;
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+
+    let splashDone = false;
+    function dismissSplash(fromTap = false) {
+      if (splashDone) return;
+      splashDone = true;
+      const sp = document.getElementById("intro-splash");
+      if (sp) sp.classList.add("hide");
+      if (fromTap) {
+        playIntroChord();
+        speakIntro();
+      }
+      if (hubBgmOn) startHubBgm();
+    }
+    speakIntro();
+    setTimeout(() => dismissSplash(false), 4000);
 
     function toggleHubBgm() {
       hubBgmOn = !hubBgmOn;
