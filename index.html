@@ -241,7 +241,10 @@
       <span class="hero-badge">DEVIL'S PLAN 3 ARCADE</span>
       <h1>데블스 플랜 게임방</h1>
       <p>지금까지 만든 두뇌 서바이벌 게임을<br />한 곳에서 바로 골라 플레이하세요!</p>
-      <div class="total-stats" id="total-stats">총 전적: 0전 0승</div>
+      <div style="display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:8px;">
+        <div class="total-stats" id="total-stats" style="margin-top:0;">총 전적: 0전 0승</div>
+        <button class="bar-btn" id="hub-bgm-btn" onclick="toggleHubBgm()" style="border-radius:999px;">🔊 카지노 브금</button>
+      </div>
     </div>
 
     <div class="cards-grid">
@@ -347,7 +350,105 @@
       document.getElementById("total-stats").textContent = `총 전적: ${hsG + hwG + clG}전 ${hsW + hwW + clW}승`;
     }
 
+    let hubAudio = null;
+    let hubBgmOn = localStorage.getItem("hub_bgm") !== "off";
+    let hubBgmTimer = null;
+    let hubStep = 0;
+
+    function updateHubBgmBtn() {
+      const b = document.getElementById("hub-bgm-btn");
+      if (b) b.textContent = hubBgmOn ? "🔊 카지노 브금" : "🔇 브금 끔";
+    }
+
+    function toggleHubBgm() {
+      hubBgmOn = !hubBgmOn;
+      localStorage.setItem("hub_bgm", hubBgmOn ? "on" : "off");
+      updateHubBgmBtn();
+      if (!hubBgmOn) stopHubBgm();
+      else startHubBgm();
+    }
+
+    function stopHubBgm() {
+      if (hubBgmTimer) { clearInterval(hubBgmTimer); hubBgmTimer = null; }
+    }
+
+    function startHubBgm() {
+      if (!hubBgmOn || hubBgmTimer) return;
+      if (!document.getElementById("hub-wrap") || document.getElementById("hub-wrap").classList.contains("hidden")) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!hubAudio) hubAudio = new AC();
+      if (hubAudio.state === "suspended") hubAudio.resume().catch(() => {});
+
+      // Walking jazz bass (Dm7 -> G7 -> Cmaj7 -> A7) + warm Rhodes 7th chords
+      const walkingBass = [146.83, 174.61, 220.0, 207.65, 196.0, 246.94, 293.66, 261.63, 130.81, 164.81, 196.0, 246.94, 220.0, 196.0, 164.81, 138.59];
+      const jazzChords = [
+        [293.66, 349.23, 440.0, 523.25], // Dm7
+        [246.94, 293.66, 349.23, 440.0], // G9/G7
+        [261.63, 329.63, 392.0, 493.88], // Cmaj7
+        [220.0, 277.18, 329.63, 392.0]   // A7
+      ];
+
+      hubBgmTimer = setInterval(() => {
+        if (!hubBgmOn || !hubAudio || hubAudio.state !== "running") return;
+        const t = hubAudio.currentTime;
+        const bFreq = walkingBass[hubStep % walkingBass.length];
+
+        // Upright walking bass
+        const bOsc = hubAudio.createOscillator();
+        const bFilt = hubAudio.createBiquadFilter();
+        bFilt.type = "lowpass";
+        bFilt.frequency.value = 420;
+        const bGain = hubAudio.createGain();
+        bOsc.type = "triangle";
+        bOsc.frequency.setValueAtTime(bFreq / 2, t);
+        bGain.gain.setValueAtTime(0.055, t);
+        bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+        bOsc.connect(bFilt).connect(bGain).connect(hubAudio.destination);
+        bOsc.start(t);
+        bOsc.stop(t + 0.38);
+
+        // Warm jazz lounge chord every 4 steps
+        if (hubStep % 4 === 0) {
+          const ch = jazzChords[Math.floor(hubStep / 4) % jazzChords.length];
+          ch.forEach(f => {
+            const o = hubAudio.createOscillator();
+            const g = hubAudio.createGain();
+            o.type = "sine";
+            o.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.016, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
+            o.connect(g).connect(hubAudio.destination);
+            o.start(t);
+            o.stop(t + 1.2);
+          });
+        }
+
+        // Soft brush hi-hat tick on off-beats
+        if (hubStep % 2 === 1) {
+          const buf = hubAudio.createBuffer(1, hubAudio.sampleRate * 0.03, hubAudio.sampleRate);
+          const d = buf.getChannelData(0);
+          for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+          const src = hubAudio.createBufferSource();
+          src.buffer = buf;
+          const hp = hubAudio.createBiquadFilter();
+          hp.type = "highpass";
+          hp.frequency.value = 5000;
+          const hg = hubAudio.createGain();
+          hg.gain.setValueAtTime(0.02, t);
+          src.connect(hp).connect(hg).connect(hubAudio.destination);
+          src.start(t);
+        }
+
+        hubStep++;
+      }, 390);
+    }
+
+    document.addEventListener("pointerdown", () => { if (hubBgmOn) startHubBgm(); }, { once: true });
+    updateHubBgmBtn();
+
     function openGame(key) {
+      stopHubBgm();
       document.getElementById("hub-wrap").classList.add("hidden");
       document.getElementById("player-view").classList.add("open");
       const frame = document.getElementById("game-frame");
@@ -360,6 +461,7 @@
     function backToHub() {
       document.getElementById("player-view").classList.remove("open");
       document.getElementById("hub-wrap").classList.remove("hidden");
+      if (hubBgmOn) startHubBgm();
       document.getElementById("game-frame").srcdoc = "";
       refreshStats();
     }
