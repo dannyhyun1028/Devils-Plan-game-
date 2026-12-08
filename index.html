@@ -471,18 +471,20 @@
       });
     }
 
+    let spokeOnce = false;
     function speakIntro() {
-      if (!hubBgmOn || !("speechSynthesis" in window)) return;
+      if (!hubBgmOn || !("speechSynthesis" in window) || spokeOnce) return;
       try {
-        window.speechSynthesis.cancel();
+        if (window.speechSynthesis.speaking) return;
         const u = new SpeechSynthesisUtterance("Welcome to Devil's World.");
         u.lang = "en-US";
         u.pitch = 0.62;
         u.rate = 0.76;
         u.volume = 1.0;
         const voices = window.speechSynthesis.getVoices();
-        const deepEn = voices.find(v => v.lang.startsWith("en") && /male|daniel|david|alex|google us/i.test(v.name));
+        const deepEn = voices.find(v => v.lang && v.lang.startsWith("en") && /male|daniel|david|alex|google us/i.test(v.name));
         if (deepEn) u.voice = deepEn;
+        u.onstart = () => { spokeOnce = true; };
         window.speechSynthesis.speak(u);
       } catch (e) {}
     }
@@ -499,7 +501,9 @@
       }
       if (hubBgmOn) startHubBgm();
     }
-    speakIntro();
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+    }
     setTimeout(() => dismissSplash(false), 4000);
 
     function toggleHubBgm() {
@@ -586,7 +590,10 @@
       }, 390);
     }
 
-    document.addEventListener("pointerdown", () => { if (hubBgmOn) startHubBgm(); }, { once: true });
+    document.addEventListener("pointerdown", () => {
+      if (!spokeOnce) speakIntro();
+      if (hubBgmOn) startHubBgm();
+    }, { once: true });
     updateHubBgmBtn();
 
     function openGame(key) {
